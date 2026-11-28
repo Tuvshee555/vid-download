@@ -11,6 +11,7 @@
 // when it runs as a boot-time service (KEY=VALUE lines):
 //   RELAY_SECRET, RELAY_DOMAIN, ACCESS_PASSWORD_HASH, SESSION_SECRET, BLOB_READ_WRITE_TOKEN,
 //   optional NGROK_AUTHTOKEN / NGROK_PATH (for a service account without its own ngrok config)
+//   optional VERCEL_DEPLOY_HOOK (rebuilds the cloud site every 3 days so its yt-dlp stays current)
 // Run:  node scripts/youtube-helper.mjs        (or as the "MediaDock YouTube helper" scheduled task)
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -113,6 +114,25 @@ function keepAlive(name, command, args, options) {
   start();
 }
 
+/**
+ * The cloud site downloads the newest yt-dlp only when it is rebuilt, and Instagram/TikTok/Facebook
+ * break when yt-dlp gets old. Every 3 days, trigger a rebuild through the Vercel deploy hook.
+ */
+const REDEPLOY_EVERY_MS = 3 * 24 * 60 * 60_000;
+async function refreshCloud(hookUrl) {
+  const stamp = join(HOME, 'last-cloud-redeploy');
+  try {
+    const last = existsSync(stamp) ? Number(readFileSync(stamp, 'utf8')) : 0;
+    if (Date.now() - last < REDEPLOY_EVERY_MS) return;
+    const response = await fetch(hookUrl, { method: 'POST', signal: AbortSignal.timeout(30_000) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    writeFileSync(stamp, String(Date.now()));
+    log('cloud site: rebuild triggered (fresh yt-dlp)');
+  } catch (error) {
+    log(`cloud site: rebuild trigger failed — ${error.message}`);
+  }
+}
+
 try {
   if (await portInUse(PORT)) {
     log(`port ${PORT} is busy — the helper is probably already running. Exiting.`);
@@ -137,6 +157,10 @@ try {
   const tunnelEnv = { ...process.env, ...(env.NGROK_AUTHTOKEN ? { NGROK_AUTHTOKEN: env.NGROK_AUTHTOKEN } : {}) };
   keepAlive('tunnel', env.NGROK_PATH || 'ngrok', ['http', String(PORT), `--url=https://${env.RELAY_DOMAIN}`, '--log=stdout', '--log-level=warn'], { env: tunnelEnv });
   log(`helper running → https://${env.RELAY_DOMAIN} (logs: ${LOG})`);
+  if (env.VERCEL_DEPLOY_HOOK) {
+    void refreshCloud(env.VERCEL_DEPLOY_HOOK);
+    setInterval(() => void refreshCloud(env.VERCEL_DEPLOY_HOOK), 60 * 60_000);
+  }
 } catch (error) {
   log(`helper failed to start: ${error.message}`);
   process.exit(1);

@@ -89,12 +89,17 @@ phone/laptop ─► mediadock.vercel.app ──(YouTube link + shared secret)─
 
 - Instagram, Facebook and TikTok never touch your PC. Only YouTube does, and only while the PC is on — otherwise the
   site says the helper is offline.
-- The helper starts hidden when you sign in to Windows (`Startup\MediaDock YouTube helper.vbs`; delete it to stop).
-  Manual start: `npm run youtube-helper`. Logs: `%LOCALAPPDATA%\MediaDock\helper.log`.
+- Run it on an **always-on desktop**, not a laptop (a sleeping laptop drops the tunnel). On the home desktop it is the
+  scheduled task **"MediaDock YouTube helper"** (runs as SYSTEM at boot, with a 5-minute watchdog that restarts it), using
+  `C:\ProgramData\MediaDock\run-helper.cmd` with `MEDIADOCK_HOME=C:\ProgramData\MediaDock` (settings + `helper.log`
+  there; the folder is readable only by SYSTEM/Administrators). Manual start anywhere: `npm run youtube-helper`
+  (settings/logs then in `%LOCALAPPDATA%\MediaDock`). Only one machine may run it: the ngrok address allows one agent.
 - It updates yt-dlp on every start, runs the app on port 3010, opens the tunnel and restarts both if they stop.
-- Settings (secrets, kept outside the repo): `%LOCALAPPDATA%\MediaDock\helper.env` — `RELAY_DOMAIN`, `RELAY_SECRET`,
-  `ACCESS_PASSWORD_HASH`, `SESSION_SECRET`, `BLOB_READ_WRITE_TOKEN`. The Vercel project has the matching
-  `RELAY_URL`, `RELAY_SECRET` and `RELAY_PLATFORMS=youtube`. Requests without the secret are refused.
+- Settings (secrets, kept outside the repo) in `helper.env`: `RELAY_DOMAIN`, `RELAY_SECRET`, `ACCESS_PASSWORD_HASH`,
+  `SESSION_SECRET`, `BLOB_READ_WRITE_TOKEN`, optional `NGROK_AUTHTOKEN` / `NGROK_PATH` (service account) and
+  `VERCEL_DEPLOY_HOOK` — the helper then rebuilds the cloud site every 3 days so its yt-dlp stays current (stale yt-dlp
+  is what breaks Instagram/TikTok/Facebook). The Vercel project has the matching `RELAY_URL`, `RELAY_SECRET` and
+  `RELAY_PLATFORMS=youtube`. Requests without the secret are refused.
 
 Alternative without a PC: put cookies from a **spare** Google account in `YTDLP_COOKIES` (Netscape cookies.txt contents)
 and remove `RELAY_URL`. Google may flag accounts used this way, cookies expire, and YouTube may still block — the helper is
