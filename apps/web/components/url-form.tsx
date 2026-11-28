@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ClipboardPaste, Download, Loader2 } from 'lucide-react';
 import { detectUrl, guessPlatform, PLATFORM_NAMES } from '@vd/shared';
 import { PlatformIcon } from '@/components/platform-icons';
@@ -11,12 +11,20 @@ interface UrlFormProps {
   onSubmit: (url: string) => void;
   onPlatformChange?: (platform: ReturnType<typeof guessPlatform>) => void;
   busy?: boolean;
+  /** A link handed to the page (phone share sheet or `?url=`): filled in and checked straight away. */
+  initialUrl?: string | null;
 }
 
-const CLIPBOARD_HELP = "Couldn't read the clipboard. Paste the link with Ctrl+V (⌘V on Mac) instead.";
+/** Share sheets often send "Caption text https://link" — keep just the first link. */
+export function firstLink(text: string): string {
+  const match = text.match(/https?:\/\/[^\s<>"']+/i);
+  return (match ? match[0] : text).trim();
+}
 
-export function UrlForm({ onSubmit, onPlatformChange, busy = false }: UrlFormProps) {
-  const [value, setValue] = useState('');
+const CLIPBOARD_HELP = "Couldn't read the clipboard. Long-press the box and choose Paste (Ctrl+V on a computer).";
+
+export function UrlForm({ onSubmit, onPlatformChange, busy = false, initialUrl = null }: UrlFormProps) {
+  const [value, setValue] = useState(() => (initialUrl ? firstLink(initialUrl) : ''));
   const [message, setMessage] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -30,20 +38,34 @@ export function UrlForm({ onSubmit, onPlatformChange, busy = false }: UrlFormPro
     onPlatformChange?.(guessPlatform(next));
   }
 
+  // A shared link starts right away — one tap from the Instagram/TikTok/YouTube app.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (autoStarted.current || !initialUrl) return;
+    autoStarted.current = true;
+    const link = firstLink(initialUrl);
+    onPlatformChange?.(guessPlatform(link));
+    if (detectUrl(link).ok) onSubmit(link);
+  }, [initialUrl, onPlatformChange, onSubmit]);
+
   async function paste() {
+    let text: string;
     try {
       if (!navigator.clipboard?.readText) throw new Error('clipboard unavailable');
-      const text = await navigator.clipboard.readText();
-      update(text.trim());
-      inputRef.current?.focus();
+      text = firstLink(await navigator.clipboard.readText());
     } catch {
       setMessage(CLIPBOARD_HELP);
+      return;
     }
+    update(text);
+    // On a phone, Paste is the whole step: a valid link is checked immediately.
+    if (!busy && detectUrl(text).ok) onSubmit(text);
+    else inputRef.current?.focus();
   }
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const trimmed = value.trim();
+    const trimmed = firstLink(value);
     if (trimmed === '') {
       setMessage('Paste a YouTube, Instagram or Facebook link first.');
       inputRef.current?.focus();

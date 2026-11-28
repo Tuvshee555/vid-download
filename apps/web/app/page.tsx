@@ -8,7 +8,19 @@ import { getSession } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
-export default async function HomePage() {
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+/** A link shared from a phone app (manifest share_target) or opened as `/?url=…`. */
+function sharedLink(params: Record<string, string | string[] | undefined>): string | null {
+  const pick = (key: string) => {
+    const value = params[key];
+    return (Array.isArray(value) ? value[0] : value)?.trim() || '';
+  };
+  const found = [pick('url'), pick('text'), pick('title')].find((value) => /https?:\/\//i.test(value));
+  return found ? found.slice(0, 2048) : null;
+}
+
+export default async function HomePage({ searchParams }: { searchParams: SearchParams }) {
   const session = await getSession();
   if (session.status === 'unauthenticated') redirect('/login');
 
@@ -28,7 +40,7 @@ export default async function HomePage() {
 
   return (
     <AppShell signedIn={!authDisabled()}>
-      <Downloader mode={serverMode()} />
+      <Downloader mode={serverMode()} initialUrl={sharedLink(await searchParams)} />
     </AppShell>
   );
 }

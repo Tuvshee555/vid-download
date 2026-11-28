@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { CheckCircle2, Download, Loader2, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { CheckCircle2, Download, ImageDown, Loader2, RefreshCw, Share2 } from 'lucide-react';
 import { formatBytes, formatDuration, type JobResultView } from '@vd/shared';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,60 @@ interface ResultCardProps {
   onReset: () => void;
 }
 
+/** Big files would sit in the phone's memory; above this, only the normal download is offered. */
+const MAX_SHARE_BYTES = 250 * 1024 * 1024;
+
+function isIOS(): boolean {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+type ShareState = { kind: 'unsupported' } | { kind: 'loading' } | { kind: 'ready'; file: File } | { kind: 'failed' };
+
+/**
+ * On phones, a plain download lands in Files/Downloads — not the gallery. The share sheet
+ * ("Save Video" on iPhone) puts it in Photos. The file is fetched ahead of time because
+ * browsers only open the share sheet straight from a tap.
+ */
+function canShareFiles(result: JobResultView): boolean {
+  // The result card only ever renders in the browser (after a conversion), never on the server.
+  if (typeof window === 'undefined' || !window.matchMedia?.('(pointer: coarse)').matches) return false;
+  if (result.sizeBytes > MAX_SHARE_BYTES) return false;
+  const probe = new File([new Blob()], result.filename, { type: result.mimeType });
+  return Boolean(navigator.canShare?.({ files: [probe] }));
+}
+
+function useShareableFile(result: JobResultView) {
+  const [supported] = useState(() => canShareFiles(result));
+  const [state, setState] = useState<ShareState>(() => (supported ? { kind: 'loading' } : { kind: 'unsupported' }));
+  const ios = typeof navigator !== 'undefined' && isIOS();
+
+  useEffect(() => {
+    if (!supported) return;
+    const controller = new AbortController();
+    fetch(result.download.url, { signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.blob();
+      })
+      .then((blob) => setState({ kind: 'ready', file: new File([blob], result.filename, { type: result.mimeType }) }))
+      .catch(() => {
+        if (!controller.signal.aborted) setState({ kind: 'failed' });
+      });
+    return () => controller.abort();
+  }, [supported, result.download.url, result.filename, result.mimeType]);
+
+  const share = useCallback(async () => {
+    if (state.kind !== 'ready') return;
+    try {
+      await navigator.share({ files: [state.file], title: result.filename });
+    } catch (error) {
+      if ((error as Error).name !== 'AbortError') window.location.href = result.download.url;
+    }
+  }, [state, result.filename, result.download.url]);
+
+  return { state, share, ios };
+}
+
 function formatClock(iso: string): string {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -23,6 +77,11 @@ function formatClock(iso: string): string {
 export function ResultCard({ result, onRefreshLink, onReset }: ResultCardProps) {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
+  const { state: shareState, share, ios } = useShareableFile(result);
+  const canShare = shareState.kind === 'loading' || shareState.kind === 'ready';
+  // iPhone: saving to Photos is the main action. Android: downloads already reach the gallery.
+  const shareFirst = canShare && ios;
+  const shareLabel = ios && result.format === 'mp4' ? 'Save to Photos' : 'Share / Save';
 
   async function refresh() {
     setRefreshing(true);
@@ -76,7 +135,29 @@ export function ResultCard({ result, onRefreshLink, onReset }: ResultCardProps) 
         ) : null}
       </CardContent>
       <CardFooter>
-        <Button asChild size="lg" className="w-full sm:w-auto">
+        {shareFirst && result.format === 'mp4' ? (
+          <p className="w-full text-sm text-muted">Tap “Save to Photos”, then choose “Save Video”.</p>
+        ) : null}
+        {canShare ? (
+          <Button
+            size="lg"
+            variant={shareFirst ? 'default' : 'secondary'}
+            className="w-full sm:w-auto"
+            onClick={() => void share()}
+            disabled={shareState.kind !== 'ready'}
+            data-testid="share-button"
+          >
+            {shareState.kind === 'loading' ? (
+              <Loader2 className="size-5 animate-spin motion-reduce:animate-none" aria-hidden />
+            ) : ios && result.format === 'mp4' ? (
+              <ImageDown className="size-5" aria-hidden />
+            ) : (
+              <Share2 className="size-5" aria-hidden />
+            )}
+            {shareState.kind === 'loading' ? 'Preparing…' : shareLabel}
+          </Button>
+        ) : null}
+        <Button asChild size="lg" variant={shareFirst ? 'secondary' : 'default'} className="w-full sm:w-auto">
           <a href={result.download.url} download={result.filename}>
             <Download className="size-5" aria-hidden />
             Download {result.format.toUpperCase()}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FileUp } from 'lucide-react';
 import type { Platform } from '@vd/shared';
 import type { FlowMode } from '@/hooks/use-media-flow';
@@ -19,14 +19,15 @@ interface InputSectionProps {
   busy: boolean;
   showUploadLink: boolean;
   onOpenUpload: () => void;
+  initialUrl: string | null;
 }
 
 /** Remounted (via `key`) whenever the flow starts over, which clears the field and platform hint. */
-function InputSection({ onSubmit, busy, showUploadLink, onOpenUpload }: InputSectionProps) {
+function InputSection({ onSubmit, busy, showUploadLink, onOpenUpload, initialUrl }: InputSectionProps) {
   const [platform, setPlatform] = useState<Platform | null>(null);
   return (
     <div className="space-y-4">
-      <UrlForm onSubmit={onSubmit} onPlatformChange={setPlatform} busy={busy} />
+      <UrlForm onSubmit={onSubmit} onPlatformChange={setPlatform} busy={busy} initialUrl={initialUrl} />
       <PlatformIcons active={platform} />
       {showUploadLink ? (
         <p className="text-center text-sm">
@@ -40,9 +41,25 @@ function InputSection({ onSubmit, busy, showUploadLink, onOpenUpload }: InputSec
   );
 }
 
-export function Downloader({ mode = 'proxy' }: { mode?: FlowMode }) {
+/** Phases worth bringing into view on a phone, where they appear below the fold. */
+const SCROLL_TO = new Set<FlowState['phase']>(['options', 'unavailable', 'polling', 'done', 'failed', 'error']);
+
+export function Downloader({ mode = 'proxy', initialUrl = null }: { mode?: FlowMode; initialUrl?: string | null }) {
   const flow = useMediaFlow(mode);
   const { state } = flow;
+  const flowRef = useRef<HTMLDivElement>(null);
+
+  // A shared link is used once; drop it from the address bar so a refresh doesn't restart it.
+  useEffect(() => {
+    if (initialUrl && window.location.search) window.history.replaceState(null, '', window.location.pathname);
+  }, [initialUrl]);
+
+  useEffect(() => {
+    if (!SCROLL_TO.has(state.phase) || !flowRef.current) return;
+    if (!window.matchMedia?.('(max-width: 640px)').matches) return;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    flowRef.current.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  }, [state.phase]);
 
   // When the notice already carries the "Convert a file you own" action, don't repeat it.
   const noticeHasUploadAction = state.phase === 'unavailable' && state.resolved.uploadEnabled;
@@ -64,9 +81,10 @@ export function Downloader({ mode = 'proxy' }: { mode?: FlowMode }) {
         busy={state.phase === 'resolving'}
         showUploadLink={showUploadLink}
         onOpenUpload={flow.openUpload}
+        initialUrl={flow.generation === 0 ? initialUrl : null}
       />
 
-      <div aria-live="polite">
+      <div aria-live="polite" ref={flowRef} className="scroll-mt-4">
         <FlowView flow={flow} />
       </div>
 

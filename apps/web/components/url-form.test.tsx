@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { UrlForm } from '@/components/url-form';
+import { firstLink, UrlForm } from '@/components/url-form';
 
 const YT = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
 
@@ -61,8 +61,8 @@ describe('UrlForm', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('fills the input from the clipboard when Paste is clicked', async () => {
-    const { user, input } = setup();
+  it('fills the input from the clipboard when Paste is clicked and checks the link straight away', async () => {
+    const { user, input, onSubmit } = setup();
     const readText = vi.fn().mockResolvedValue(`  ${YT}\n`);
     Object.defineProperty(navigator, 'clipboard', { value: { readText }, configurable: true });
 
@@ -70,6 +70,29 @@ describe('UrlForm', () => {
     await waitFor(() => expect(input).toHaveValue(YT));
     expect(readText).toHaveBeenCalledOnce();
     expect(screen.getByTestId('platform-chip')).toHaveTextContent('YouTube');
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(YT);
+  });
+
+  it('pastes but does not submit text that is not a supported link', async () => {
+    const { user, input, onSubmit } = setup();
+    Object.defineProperty(navigator, 'clipboard', { value: { readText: vi.fn().mockResolvedValue('hello') }, configurable: true });
+    await user.click(screen.getByRole('button', { name: /paste/i }));
+    await waitFor(() => expect(input).toHaveValue('hello'));
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('fills in and checks a link shared from a phone app, once', async () => {
+    const onSubmit = vi.fn();
+    const { rerender } = render(<UrlForm onSubmit={onSubmit} initialUrl={`Watch this! ${YT} 🔥`} />);
+    expect(screen.getByRole('textbox', { name: /media link/i })).toHaveValue(YT);
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledExactlyOnceWith(YT));
+    rerender(<UrlForm onSubmit={onSubmit} initialUrl={`Watch this! ${YT} 🔥`} />);
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it('keeps just the first link from shared text', () => {
+    expect(firstLink('Look https://www.instagram.com/reel/Cabc123XYZ/?igsh=x and more')).toBe('https://www.instagram.com/reel/Cabc123XYZ/?igsh=x');
+    expect(firstLink('  no link here ')).toBe('no link here');
   });
 
   it('explains what to do when the clipboard cannot be read', async () => {
