@@ -58,7 +58,9 @@ export function Downloader({ mode = 'proxy', initialUrl = null }: { mode?: FlowM
     if (!SCROLL_TO.has(state.phase) || !flowRef.current) return;
     if (!window.matchMedia?.('(max-width: 640px)').matches) return;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    flowRef.current.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    // When it's finished, show the result card (with the save buttons), not the preview above it.
+    const target = (state.phase === 'done' && flowRef.current.querySelector<HTMLElement>('[data-testid="result-card"]')) || flowRef.current;
+    target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
   }, [state.phase]);
 
   // When the notice already carries the "Convert a file you own" action, don't repeat it.

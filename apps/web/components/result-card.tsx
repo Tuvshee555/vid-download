@@ -100,7 +100,7 @@ export function ResultCard({ result, onRefreshLink, onReset }: ResultCardProps) 
   ];
 
   return (
-    <Card data-testid="result-card" className="border-brand-200">
+    <Card data-testid="result-card" className="scroll-mt-4 border-brand-200">
       <CardHeader>
         <div className="flex items-start gap-3">
           <CheckCircle2 className="mt-0.5 size-6 shrink-0 text-brand-600" aria-hidden />
