@@ -7,9 +7,11 @@
 //   3. exposes it through your permanent ngrok address (RELAY_DOMAIN),
 //   4. restarts either process if it stops.
 //
-// Settings live outside the repo in %LOCALAPPDATA%\MediaDock\helper.env (KEY=VALUE lines):
-//   RELAY_SECRET, RELAY_DOMAIN, ACCESS_PASSWORD_HASH, SESSION_SECRET, BLOB_READ_WRITE_TOKEN
-// Run:  node scripts/youtube-helper.mjs        (or let Windows start it at sign-in)
+// Settings live outside the repo in %LOCALAPPDATA%\MediaDock\helper.env, or MEDIADOCK_HOME\helper.env
+// when it runs as a boot-time service (KEY=VALUE lines):
+//   RELAY_SECRET, RELAY_DOMAIN, ACCESS_PASSWORD_HASH, SESSION_SECRET, BLOB_READ_WRITE_TOKEN,
+//   optional NGROK_AUTHTOKEN / NGROK_PATH (for a service account without its own ngrok config)
+// Run:  node scripts/youtube-helper.mjs        (or as the "MediaDock YouTube helper" scheduled task)
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
@@ -18,7 +20,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
-const HOME = join(process.env.LOCALAPPDATA ?? join(process.env.HOME ?? '.', '.local', 'share'), 'MediaDock');
+const HOME = process.env.MEDIADOCK_HOME || join(process.env.LOCALAPPDATA ?? join(process.env.HOME ?? '.', '.local', 'share'), 'MediaDock');
 const PORT = 3010;
 const LOG = join(HOME, 'helper.log');
 mkdirSync(HOME, { recursive: true });
@@ -132,7 +134,8 @@ try {
       API_BASE_URL: '',
     },
   });
-  keepAlive('tunnel', 'ngrok', ['http', String(PORT), `--url=https://${env.RELAY_DOMAIN}`, '--log=stdout', '--log-level=warn'], { env: process.env });
+  const tunnelEnv = { ...process.env, ...(env.NGROK_AUTHTOKEN ? { NGROK_AUTHTOKEN: env.NGROK_AUTHTOKEN } : {}) };
+  keepAlive('tunnel', env.NGROK_PATH || 'ngrok', ['http', String(PORT), `--url=https://${env.RELAY_DOMAIN}`, '--log=stdout', '--log-level=warn'], { env: tunnelEnv });
   log(`helper running → https://${env.RELAY_DOMAIN} (logs: ${LOG})`);
 } catch (error) {
   log(`helper failed to start: ${error.message}`);
